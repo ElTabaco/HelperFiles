@@ -1,0 +1,8 @@
+# Expose the Argo CD UI/API on the fixed MetalLB IP (environment-specific).
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-server
+spec:
+  type: LoadBalancer
+  loadBalancerIP: 192.168.0.4
