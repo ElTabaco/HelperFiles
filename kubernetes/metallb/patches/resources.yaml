@@ -1,0 +1,35 @@
+# Memory requests/limits for MetalLB (strategic merge patches, matched by container name).
+# Sizing rule (14-day Prometheus working set, 2026-11-28 .. 2026-12-12):
+#   limit = 2 x 14-day peak, at least 128Mi, rounded up to 64Mi; request = 14-day median, rounded up to 16Mi.
+# Measured values: README.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: controller
+  namespace: metallb-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          resources:
+            requests:
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: speaker
+  namespace: metallb-system
+spec:
+  template:
+    spec:
+      containers:
+        - name: speaker
+          resources:
+            requests:
+              memory: 96Mi
+            limits:
+              memory: 192Mi

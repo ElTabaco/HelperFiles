@@ -15,9 +15,12 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable servicelb" sh -
 
 | File | Purpose |
 |---|---|
-| `apply.sh` | Install MetalLB from vendored manifests |
+| `apply.sh` | Install/upgrade MetalLB: `kubectl apply -k .` (vendored manifest + patches), auth-delegator RBAC, IP pool |
 | `delete.sh` | Remove MetalLB (handles stuck finalizers from webhooks) |
-| `manifests/metallb-native.yaml` | Vendored MetalLB v0.16.0 (webhook `failurePolicy` patched to `Ignore`) |
+| `kustomization.yaml` | Vendored upstream manifest + the two patches below |
+| `manifests/metallb-native.yaml` | Vendored MetalLB **v0.16.2**, byte-identical to upstream `config/manifests/metallb-native.yaml` |
+| `patches/resources.yaml` | Memory requests/limits for `controller` and `speaker` (table below) |
+| `patches/webhook-failurepolicy.yaml` | All 6 validating webhooks `failurePolicy: Fail` -> `Ignore` |
 | `manifests/auth-delegator.yaml` | `system:auth-delegator` + auth-reader RBAC (required for metrics endpoint auth) |
 | `manifests/ipaddresspool.yaml` | IPAddressPool + L2Advertisement (edit the IP range here) |
 
@@ -46,11 +49,11 @@ Handles the stuck-namespace problem (webhook finalizers) by patching out finaliz
 
 ## Why the webhook `failurePolicy` patch
 
-MetalLB ships with `failurePolicy: Fail` on its validating/mutating webhooks. On k3s, this can block resource creation when the webhook server isn't ready (timing race on fresh installs / restarts). The vendored manifest pre-patches all 6 webhooks to `failurePolicy: Ignore`, which is the recommended k3s workaround.
+MetalLB ships with `failurePolicy: Fail` on its validating/mutating webhooks. On k3s, this can block resource creation when the webhook server isn't ready (timing race on fresh installs / restarts). `patches/webhook-failurepolicy.yaml` sets all 6 webhooks to `failurePolicy: Ignore`, which is the recommended k3s workaround. `apply.sh` stops if the rendered output still contains `failurePolicy: Fail` (upstream added or reordered webhooks).
 
 ## Prometheus scraping — known gotcha
 
-MetalLB v0.16.0 exposes metrics on port **9120 over HTTPS** (the port is literally named `metricshttps` in the pod spec). The upstream manifest bakes in `prometheus.io/scrape: "true"` + `prometheus.io/port: "9120"` annotations, but **annotation-based scraping defaults to HTTP** and can't set `scheme: https` per-target. This means:
+MetalLB v0.16.x exposes metrics on port **9120 over HTTPS** (the port is literally named `metricshttps` in the pod spec). The upstream manifest bakes in `prometheus.io/scrape: "true"` + `prometheus.io/port: "9120"` annotations, but **annotation-based scraping defaults to HTTP** and can't set `scheme: https` per-target. This means:
 
 - A Prometheus scrape config that filters on `prometheus.io/scrape=true` will hit MetalLB on HTTP and get HTTP 400
 - To actually scrape MetalLB, you need a dedicated job with `scheme: https` + `tls_config.insecure_skip_verify: true` + `bearer_token_file`
@@ -79,7 +82,23 @@ Example scrape job (add to your Prometheus config):
       target_label: component
 ```
 
+## Memory requests / limits
+
+Measured: `container_memory_working_set_bytes`, Prometheus, 14 days (2026-11-28 .. 2026-12-12).
+Rule: limit = 2 x peak, at least 128Mi, rounded up to 64Mi; request = median, rounded up to 16Mi. CPU is not limited.
+
+| Workload | Container | Peak 14 d | Median 14 d | Request | Limit |
+|---|---|---|---|---|---|
+| Deployment `controller` | `controller` | 107.1 MiB | 86.7 MiB | 96Mi | 256Mi |
+| DaemonSet `speaker` | `speaker` | 86.5 MiB (max of 2 pods) | 83.8 MiB | 96Mi | 192Mi |
+
+The speaker DaemonSet rolls one node at a time (`maxUnavailable: 1`, `maxSurge: 0`). During the roll the L2
+announcement of an IP moves to the other node for a few seconds.
+
 ## Versions
 
-- MetalLB: **v0.16.0** (vendored in `manifests/metallb-native.yaml`)
-- To upgrade: replace the vendored manifest with the new version's `metallb-native.yaml`, re-apply the `failurePolicy: Ignore` patch, bump the version note here.
+- MetalLB: **v0.16.2** (vendored in `manifests/metallb-native.yaml`, unmodified upstream file)
+- To upgrade: replace `manifests/metallb-native.yaml` with the new version's upstream file
+  (`https://raw.githubusercontent.com/metallb/metallb/<tag>/config/manifests/metallb-native.yaml`), run
+  `kubectl diff -k .`, then `./apply.sh`. The patches (memory limits, webhook `failurePolicy`) are re-applied by
+  Kustomize; do not edit the vendored file by hand.
