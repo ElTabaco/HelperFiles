@@ -1,4 +1,13 @@
 #!/bin/bash
+# Strips a fresh Ubuntu Server install down to a minimal headless system.
+# Documentation: scripts/README.md, section "cleanUbuntu.sh".
+#
+# WARNING: not for k3s nodes. This script
+#   - purges open-iscsi (iSCSI storage, e.g. Longhorn) and cryptsetup* (LUKS),
+#   - stops and disables systemd-journald and its sockets (no journal logging),
+#   - runs "purge --auto-remove" and "apt autoremove", which also remove
+#     packages that were only installed as dependencies.
+# Checks before running it on a k3s node anyway: scripts/README.md.
 echo "Disable Powersave"
 sudo systemctl stop sleep.target suspend.target hibernate.target hybrid-sleep.target
 sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
@@ -41,12 +50,13 @@ sudo apt-get -y purge --auto-remove pollinate
 sudo apt-get -y purge --auto-remove ubuntu-advantage-tools
 sudo apt-get -y purge --auto-remove cloud-init
 sudo apt-get -y purge --auto-remove firmware-nvidia-graphics
+# Kept on purpose, do not add them to the list below:
+#   unattended-upgrades  automatic security updates
+#   rpcbind              dependency of nfs-common and nfs-kernel-server (NFS mounts, NFS server)
 sudo apt-get -y purge --auto-remove \
     lxd* \
     landscape-common \
-    unattended-upgrades \
     cups* \
-    rpcbind \
     samba* \
     modemmanager \
     plymouth \
