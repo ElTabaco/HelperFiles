@@ -22,3 +22,19 @@ spec:
     providers:
       kubernetesCRD:
         allowCrossNamespace: true
+---
+# k3s v1.37.3+k3s1: the packaged gateway-api-crd HelmChart sets takeOwnership: true (helm-controller
+# then runs helm with --server-side=false) and forceConflicts: true. klipper-helm v0.14.0-build20261106
+# still passes --force-conflicts=true, Helm 4 rejects the pair, and with failurePolicy: retry the
+# helm-install job loops every ~7 s (k3s-io/k3s#15097, helm-controller#367; fixed in klipper-helm
+# v0.14.1+, expected in k3s v1.37.4). Keep failurePolicy: retry explicitly: the HelmChartConfig default
+# is reinstall, which would uninstall the chart and delete the Gateway API CRDs.
+# Remove this document once k3s ships the fixed klipper-helm image.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: gateway-api-crd
+  namespace: kube-system
+spec:
+  failurePolicy: retry
+  forceConflicts: false
