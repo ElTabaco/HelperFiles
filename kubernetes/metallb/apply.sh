@@ -6,7 +6,7 @@
 #   ./apply.sh 192.168.1.100 192.168.1.120   # custom IP range
 #
 # What it does:
-#   1. Applies vendored metallb-native.yaml (v0.16.0, webhook failurePolicy patched to Ignore)
+#   1. Applies vendored metallb-native.yaml (v0.16.2) + kustomize patches (memory limits, webhook failurePolicy=Ignore)
 #   2. Applies auth-delegator RBAC (required for metrics endpoint auth)
 #   3. Waits for controller + speaker rollout
 #   4. Applies IPAddressPool + L2Advertisement (local, editable)
@@ -24,7 +24,7 @@ IP_RANGE_END="${2:-${METALLB_IP_END:-192.168.0.29}}"
 
 echo "=== MetalLB install ==="
 echo "  namespace:  ${NAMESPACE}"
-echo "  manifest:   ${MANIFEST} (v0.16.0, webhook failurePolicy=Ignore)"
+echo "  manifest:   ${MANIFEST} (v0.16.2) + patches/ (memory limits, webhook failurePolicy=Ignore)"
 echo "  IP pool:    ${IP_RANGE_START}-${IP_RANGE_END}"
 echo
 
@@ -46,8 +46,20 @@ if kubectl get namespace "${NAMESPACE}" >/dev/null 2>&1; then
   echo "Namespace ${NAMESPACE} exists (${ns_phase}), continuing with apply..."
 fi
 
+echo "Rendering MetalLB core manifest + patches (kustomization.yaml)..."
+RENDERED="$(kubectl kustomize "${SCRIPT_DIR}")"
+if grep -q 'failurePolicy: Fail' <<<"${RENDERED}"; then
+  echo "ERROR: a webhook still has failurePolicy: Fail after patching."
+  echo "  Upstream changed the webhook list: update patches/webhook-failurepolicy.yaml."
+  exit 1
+fi
+if [[ "$(grep -c '            memory:' <<<"${RENDERED}")" -ne 4 ]]; then
+  echo "ERROR: expected memory request+limit on controller and speaker; check patches/resources.yaml."
+  exit 1
+fi
+
 echo "Applying MetalLB core manifest..."
-kubectl apply -f "${MANIFEST}"
+kubectl apply -k "${SCRIPT_DIR}"
 
 echo "Applying auth-delegator RBAC (required for metrics endpoint auth)..."
 kubectl apply -f "${AUTH_DELEGATOR}"

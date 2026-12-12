@@ -1,0 +1,22 @@
+# JSON 6902 patch for ValidatingWebhookConfiguration metallb-webhook-configuration.
+# Upstream ships failurePolicy: Fail on all 6 webhooks (index order of v0.16.x: bgppeers, bfdprofile,
+# bgpadvertisement, community, ipaddresspool, l2advertisement). apply.sh refuses to apply when the
+# rendered output still contains "failurePolicy: Fail" (e.g. upstream added a 7th webhook).
+- op: replace
+  path: /webhooks/0/failurePolicy
+  value: Ignore
+- op: replace
+  path: /webhooks/1/failurePolicy
+  value: Ignore
+- op: replace
+  path: /webhooks/2/failurePolicy
+  value: Ignore
+- op: replace
+  path: /webhooks/3/failurePolicy
+  value: Ignore
+- op: replace
+  path: /webhooks/4/failurePolicy
+  value: Ignore
+- op: replace
+  path: /webhooks/5/failurePolicy
+  value: Ignore
