@@ -53,6 +53,9 @@ tail /var/log/backup.log
 
 # manual mount and umount
 
+The export on mr0 only accepts the two cluster nodes (see Step 6), so these commands work on mr0 and mr2 only.
+Any other host gets `access denied by server`.
+
 * mount
 ```console
 sudo mount -v -t nfs mr0:/srv/nfs4/homes Documents/destmount 
@@ -130,12 +133,34 @@ Edit the NFS exports file:
 sudo nano /etc/exports
 ```
 
-Add the following line to export the directory:
+Add the following line to export the directory. This is the line that is live on mr0 (one line in `/etc/exports`):
 
 ```bash
-/srv/nfs4/homes *(rw,async,no_subtree_check,no_root_squash,insecure,crossmnt)
-# /srv/nfs4/public *(rw,async,all_squash,anonuid=0,anongid=0,insecure,no_subtree_check,crossmnt)
+/srv/nfs4/homes 192.168.0.200(rw,async,insecure,no_subtree_check,all_squash,anonuid=0,anongid=0,crossmnt) 192.168.0.202(rw,async,insecure,no_subtree_check,all_squash,anonuid=0,anongid=0,crossmnt)
 ```
+
+What the line means:
+
+* **Clients `192.168.0.200` (mr0) and `192.168.0.202` (mr2)**: only the two k3s nodes may mount the share. The
+  kubelet on each node mounts the volumes for its pods, so no other host needs access. Each client has its own
+  option list in brackets; keep both lists identical. Do not use `*` (any host) again, see the next point.
+* **`all_squash,anonuid=0,anongid=0`**: every user and group of a client is mapped to uid 0 / gid 0 (root) on
+  mr0. The pods run with different user ids (for example openHAB, Grafana, Prometheus, Mosquitto, PostgreSQL)
+  and all of them must be able to write to their directories. With this mapping they can, without a `chown`
+  per application, and every file a pod creates belongs to `root:root` on mr0. The price: every allowed client
+  has root rights on the whole share. That is why the client list is limited to the two nodes. A volume that
+  must not be written is mounted with `readOnly: true` on the Kubernetes side.
+* `rw,async`: read and write; the server answers before the data is on disk (faster, a crash of mr0 can lose the
+  last writes).
+* `insecure`: requests from client ports above 1023 are accepted.
+* `crossmnt`: file systems mounted below `/srv/nfs4/homes` are exported too.
+* `no_subtree_check`: the default, written out to avoid the warning of `exportfs`.
+
+`exportfs -v` also prints `root_squash`, `wdelay`, `hide` and `sec=sys`. These are defaults, not part of the line;
+`all_squash` already covers root.
+
+To add a node, append a third client with the same option list (`<ip>(...)`) and run `sudo exportfs -ra`.
+Mounted volumes keep working; no restart of the NFS server is needed.
 
 ### Step 7: Restart NFS Server
 
@@ -148,6 +173,9 @@ sudo exportfs -ar
 sudo exportfs -v 
 sudo systemctl status nfs-kernel-server.service
 ```
+
+After a change of `/etc/exports` on the running server, `sudo exportfs -ra` and `sudo exportfs -v` are enough.
+Expected output of `exportfs -v` on mr0: two entries for `/srv/nfs4/homes`, one per node IP, and no `<world>` entry.
 
 ### Step 8: Test the NFS Share
 
