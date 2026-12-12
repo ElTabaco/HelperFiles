@@ -37,6 +37,18 @@ Memory measured with `container_memory_working_set_bytes` in Prometheus, 2026-11
 If Traefik is OOMKilled (`kubectl -n kube-system get pods -l app.kubernetes.io/name=traefik`,
 `lastState.terminated.reason`), raise the limit here and re-apply.
 
+## Traefik Service and MetalLB
+
+The Traefik chart creates the `LoadBalancer` Service `kube-system/traefik`. It carries no MetalLB annotations from this
+repo and none set by hand. Its IP `192.168.0.2` is not pinned: it is the first address of the MetalLB pool
+`first-pool` (`kubernetes/metallb`, range `192.168.0.2-192.168.0.29`), so MetalLB assigns it automatically. The only
+MetalLB annotation on the live Service is `metallb.io/ip-allocated-from-pool`, which MetalLB writes itself.
+
+A hand-added `metallb.universe.tf/allow-shared-ip: shared-ip-key` was removed on 2026-12-12: no other Service shares
+the IP, and MetalLB v0.16 reports the `metallb.universe.tf/*` keys as deprecated (`deprecatedAnnotation` event).
+Do not add MetalLB annotations to the Service by hand. If the IP ever has to be pinned or shared, set them here under
+`service.annotations` with the current `metallb.io/*` names (for example `metallb.io/loadBalancerIPs`).
+
 ## `gateway-api-crd` values
 
 | Value | Setting | Why |
