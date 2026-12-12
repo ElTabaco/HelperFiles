@@ -1,3 +1,12 @@
+# updateUbuntu.sh - upgrades all apt packages, then deletes caches, logs and backup files.
+# WARNING: not for k3s nodes. Do not run it as is on a k3s node:
+# - it deletes /var/log/* (pod and container logs in /var/log/pods and /var/log/containers, the systemd journal in /var/log/journal)
+# - it truncates every file under /var/log to 0 bytes (including the binary journal files)
+# - it vacuums the systemd journal to 1 MB (journalctl --vacuum-size=1M)
+# - it deletes /var/cache/* (including the debconf database in /var/cache/debconf)
+# - it deletes *.bak and *~ files under /etc and the home directory (and *.dpkg-old / *.dpkg-dist under /etc)
+# - it upgrades all packages (full-upgrade, dist-upgrade) without draining the node first
+# Details, every step and what to do before running it on a k3s node: see scripts/README.md, section "updateUbuntu.sh".
 echo "Full Upgrade"
 sudo apt-get update
 sudo apt-get -y -f install

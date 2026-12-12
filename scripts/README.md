@@ -142,3 +142,46 @@ The script no longer purges them by name. apt can still remove a package that wa
 | Journal | the script stops journald | no new entries in `journalctl -u k3s` / `-u k3s-agent` while it is stopped; check `systemctl is-active systemd-journald` after the next reboot |
 | Packages apt would remove | `sudo apt-get -s autoremove`, and the purge commands of the script with `-s` | read the `REMOVED` list: `nfs-common`, `rpcbind`, `unattended-upgrades` and anything the node needs must not be in it |
 | Workloads | `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data` | one node at a time; `kubectl uncordon <node>` afterwards |
+
+## updateUbuntu.sh
+
+Upgrades all apt packages of an Ubuntu system, then deletes caches, logs, backup files and old boot files. No arguments, no variables. The file has no shebang, so start it with `bash`. All system steps run with `sudo`, without confirmation, and the script does not stop on errors. `~` is the home directory of the user who starts the script.
+
+```sh
+bash scripts/updateUbuntu.sh
+```
+
+> **Not for k3s nodes.** It deletes `/var/log/*` (pod and container logs in `/var/log/pods` and `/var/log/containers`, the systemd journal in `/var/log/journal`), truncates every file under `/var/log` to 0 bytes, vacuums the journal to 1 MB, deletes `/var/cache/*` (including the debconf database in `/var/cache/debconf`), deletes `*.bak` and `*~` files under `/etc` and `~`, and upgrades all packages without draining the node. See [Before running it on a k3s node](#before-running-updateubuntush-on-a-k3s-node).
+
+### What it does
+
+Steps in the order of the script:
+
+| Step | Command | Values |
+|------|---------|--------|
+| Package lists | `sudo apt-get update` | |
+| Fix broken dependencies | `sudo apt-get -y -f install` | |
+| Upgrade | `sudo apt-get -y full-upgrade`, then `sudo apt-get -y dist-upgrade` | all packages, new dependencies installed and packages removed as needed; no reboot, no drain |
+| List kernels | `dpkg --list` filtered with `grep` | `linux-image`, `linux-kernel` lines, then the count of `linux-image` / `linux-headers` lines; output only |
+| Kernel purge | `sudo apt-get --purge remove $(... \| egrep -v "$i")` | `$i` is never set, so `egrep -v ""` drops every line and the command gets no package: it removes nothing. With an exported variable `i` it would purge every `linux-image` / `linux-headers` package whose name does not contain `$i` |
+| apt clean-up | `sudo apt -y -f autoremove --purge`, `sudo apt -y clean`, `sudo apt -y autoclean`, `sudo apt -y -f autoremove` | removes automatically installed packages that nothing needs any more (with their config files); empties the apt package cache |
+| Backup files in `/etc` | `sudo find /etc -type f -delete` | `*~`, `*.bak`, `*.dpkg-old`, `*.dpkg-dist` |
+| Truncate logs | `sudo find /var/log -type f -exec truncate -s 0 {} \;` | every file under `/var/log`, including the binary journal files |
+| Trash and backup files in `~` | `rm -rf -v`, `find ~ -type f -delete` | `~/.local/share/Trash/*`; `*~` and `*.bak` anywhere under `~` |
+| Old boot files | `sudo rm -r -v` | `/boot/firmware/*.bak`, `/boot/firmware/overlays/*.bak`, `/boot/*.old` (an error if nothing matches) |
+| apt lists and temp files | `sudo rm -fR -v` | `/var/lib/apt/lists`, `/tmp/*`, `/var/tmp/*` |
+| Snap, logs, caches | `sudo rm -rf -v` | `/var/lib/snapd`, `/snap`, `/var/snap`, `/var/log/*`, `/var/cache/*`, `~/.cache/*` |
+| Journal | `sudo journalctl --vacuum-size=1M` | archived journal files down to 1 MB |
+
+Commented out, not run: an older kernel purge (`dpkg -l 'linux-*' ... \| xargs sudo apt-get -y purge`), a second copy of the kernel purge, `timedatectl set-timezone Europe/Berlin`, `localedef` for `en_US.UTF-8`, `passwd`.
+
+### Before running updateUbuntu.sh on a k3s node
+
+Drain the node first, and do not run the script as is.
+
+| Step | How |
+|---|---|
+| Drain | `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, one node at a time |
+| Do not run the script as is | run only the apt steps (`apt-get update`, `apt-get -y full-upgrade`, `apt -y autoremove --purge`, `apt -y clean`) or remove the `/var/log`, `/var/cache`, `journalctl --vacuum-size` and `find /etc` lines from a copy of the script |
+| Reboot if the kernel was upgraded | `[ -f /var/run/reboot-required ] && sudo reboot` |
+| Uncordon | `kubectl uncordon <node>` and `kubectl get nodes` shows `Ready` |
