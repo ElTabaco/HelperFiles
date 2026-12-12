@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Argo CD install: the upstream install.yaml (non-HA) plus local patches.
+# The version is pinned here and only here (apply.sh / update.sh read it from this file).
+# Upgrade: bump the tag in the URL, run `kubectl diff --server-side --force-conflicts -k .`, then ./update.sh.
+namespace: argocd
+
+resources:
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.18/manifests/install.yaml
+
+patches:
+  # Memory requests/limits for all 7 components (values: README.md). Kept as patches so they
+  # survive every upstream upgrade.
+  - path: resources-patch.yaml
+  # argocd-server as LoadBalancer on the fixed MetalLB IP 192.168.0.4.
+  - path: server-service-patch.yaml

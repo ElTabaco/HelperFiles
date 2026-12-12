@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
+# Upgrade / re-apply Argo CD: upstream install.yaml at the version pinned in kustomization.yaml
+# plus the local patches (memory requests/limits, LoadBalancer service).
+#
+# Usage:
+#   ./update.sh          # show the diff, then apply
+#   ./update.sh --diff   # only show the diff
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NAMESPACE="argocd"
-MANIFEST_URL="https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.4/manifests/install.yaml"
-MANIFEST_FILE="install.yaml"
-CMD_PARAMS_FILE="argocd-cmd-params-cm.yaml"
-LOADBALANCER_IP="192.168.0.4"
 
-kubectl get namespace "${NAMESPACE}" >/dev/null 2>&1 || kubectl create namespace "${NAMESPACE}"
+echo "Argo CD manifest: $(grep -o 'argo-cd/v[^/]*' "${SCRIPT_DIR}/kustomization.yaml")"
 
-wget -q "${MANIFEST_URL}" -O "${MANIFEST_FILE}"
+# kubectl diff exits 1 when there are differences; that is not an error here.
+rc=0
+kubectl diff --server-side --force-conflicts -k "${SCRIPT_DIR}" || rc=$?
+if [[ ${rc} -gt 1 ]]; then
+  echo "ERROR: kubectl diff failed (exit ${rc})" >&2
+  exit "${rc}"
+fi
+[[ "${1:-}" == "--diff" ]] && exit 0
 
-kubectl apply -f "${MANIFEST_FILE}" -n "${NAMESPACE}"
-kubectl apply -f "${CMD_PARAMS_FILE}"
+kubectl apply --server-side --force-conflicts -k "${SCRIPT_DIR}"
 
-kubectl rollout restart deployment argocd-server -n "${NAMESPACE}"
-kubectl rollout status deployment argocd-server -n "${NAMESPACE}" --timeout=300s
-
-kubectl patch svc argocd-server -n "${NAMESPACE}" --type=merge -p "{\"spec\":{\"type\":\"LoadBalancer\",\"loadBalancerIP\":\"${LOADBALANCER_IP}\"}}"
+kubectl -n "${NAMESPACE}" rollout status statefulset/argocd-application-controller --timeout=300s
+for d in argocd-server argocd-repo-server argocd-redis argocd-dex-server \
+         argocd-applicationset-controller argocd-notifications-controller; do
+  kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout=300s
+done
 
 kubectl get svc argocd-server -n "${NAMESPACE}" -o wide
+kubectl get applications -n "${NAMESPACE}"

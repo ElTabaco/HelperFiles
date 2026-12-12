@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
+# First-time Argo CD install: upstream install.yaml + local patches (kustomization.yaml).
+# Upgrades of an existing install: use update.sh.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NAMESPACE="argocd"
-MANIFEST_URL="https://raw.githubusercontent.com/argoproj/argo-cd/v3.4.4/manifests/install.yaml"
-LOADBALANCER_IP="192.168.0.4"
+
+echo "Argo CD manifest: $(grep -o 'argo-cd/v[^/]*' "${SCRIPT_DIR}/kustomization.yaml")"
 
 kubectl get namespace "${NAMESPACE}" >/dev/null 2>&1 || kubectl create namespace "${NAMESPACE}"
 
-wget -q "${MANIFEST_URL}" -O install.yaml
-kubectl apply -f install.yaml -n "${NAMESPACE}"
-kubectl apply -f argocd-cmd-params-cm.yaml
+# Server-side apply: the CRDs in install.yaml are too large for the client-side
+# last-applied annotation; --force-conflicts takes over fields set by older kubectl patch runs.
+kubectl apply --server-side --force-conflicts -k "${SCRIPT_DIR}"
 
-# Set LoadBalancer with static IP
-kubectl patch svc argocd-server -n "${NAMESPACE}" --type=merge -p "{\"spec\":{\"type\":\"LoadBalancer\",\"loadBalancerIP\":\"${LOADBALANCER_IP}\"}}"
+kubectl -n "${NAMESPACE}" rollout status statefulset/argocd-application-controller --timeout=300s
+for d in argocd-server argocd-repo-server argocd-redis argocd-dex-server \
+         argocd-applicationset-controller argocd-notifications-controller; do
+  kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout=300s
+done
 
 # Get initial admin password
 echo ""
