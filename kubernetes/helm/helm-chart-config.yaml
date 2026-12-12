@@ -22,6 +22,12 @@ spec:
     providers:
       kubernetesCRD:
         allowCrossNamespace: true
+    # Memory: limit = 2 x 14-day peak (136 MiB), request = 14-day median (132 MiB); see README.md.
+    resources:
+      requests:
+        memory: 144Mi
+      limits:
+        memory: 320Mi
 ---
 # k3s v1.37.3+k3s1: the packaged gateway-api-crd HelmChart sets takeOwnership: true (helm-controller
 # then runs helm with --server-side=false) and forceConflicts: true. klipper-helm v0.14.0-build20261106
