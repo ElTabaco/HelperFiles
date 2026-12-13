@@ -7,6 +7,9 @@ _Everyone can contribute and commit solved bugs is welcome_
 
 ## k3s install / update / uninstall
 
+* Node versions (Ubuntu 26.04, k3s v1.37.4-rc3+k3s1), install values, the version pin and the Ubuntu 26.04
+  AppArmor and sudo-rs notes: [k3s/README.md](k3s/README.md)
+
 ### k3s uninstall
 
 * Uninstall k3s from node:
