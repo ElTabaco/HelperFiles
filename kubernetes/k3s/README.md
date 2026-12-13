@@ -63,8 +63,8 @@ A new node must run the same minor as the server (agents may not be newer than t
 Anyone with the server token has admin access to the cluster. A token that was ever committed to git is public
 (history and forks keep it) and must be rotated; removing it from the current files is not enough.
 
-Steps for this cluster (mr0 server, mr2 agent; see [k3s token](https://docs.k3s.io/cli/token)). `<old-token>` is
-the current token, `<new-token>` the new one from `openssl rand -hex 32`:
+Steps for this cluster (mr0 server, mr2 agent; see [k3s token](https://docs.k3s.io/cli/token)). `<new-token>` is
+the new token from `openssl rand -hex 32`:
 
 1. On mr0, take an etcd snapshot first:
 
@@ -77,8 +77,11 @@ the current token, `<new-token>` the new one from `openssl rand -hex 32`:
 2. On mr0, rotate the token:
 
    ```console
-   sudo k3s token rotate --token <old-token> --new-token <new-token>
+   sudo k3s token rotate --new-token <new-token>
    ```
+
+   `--token` is not needed on the server: run as root with `K3S_TOKEN` unset, the CLI reads the current token from
+   `/var/lib/rancher/k3s/server/token` (verified on v1.37.4-rc3), so the old token never appears on the command line.
 
 3. On mr0, set `K3S_TOKEN=<new-token>` in `/etc/systemd/system/k3s.service.env` (mode 600), then restart:
 
@@ -98,8 +101,8 @@ the current token, `<new-token>` the new one from `openssl rand -hex 32`:
    node, change it there too. Put the new token into your local `.env` (`K3S_SECRET`) and take a new snapshot
    (`sudo k3s etcd-snapshot save --name post-token-rotation`).
 
-The command line of `k3s token rotate` holds both tokens; run it from a shell whose history is off
-(`set +o history`) or read the values with `read -rs` into variables.
+The command line of `k3s token rotate` holds the new token; run it from a shell whose history is off
+(`set +o history`) or read the value with `read -rs` into a variable.
 
 ## Why v1.37.4-rc3 (a pre-release)
 
