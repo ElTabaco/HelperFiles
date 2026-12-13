@@ -21,6 +21,16 @@ fi
 : "${K3S_SECRET:?K3S_SECRET not set — copy .env.example to .env and fill in the token}"
 : "${K3S_SERVER:?K3S_SERVER not set — copy .env.example to .env and fill in the server IP}"
 
+# Refuse the .env.example placeholder: the cluster would start with a token that is public in git.
+case "$K3S_SECRET" in
+    *CHANGE_ME*)
+        echo "ERROR: K3S_SECRET is still the placeholder from .env.example." >&2
+        echo "Set the real cluster token in .env (new cluster: openssl rand -hex 32;" >&2
+        echo "existing cluster: sudo cat /var/lib/rancher/k3s/server/token on the server)." >&2
+        exit 1
+        ;;
+esac
+
 URL="https://${K3S_SERVER}:6443"
 echo "k3s server: $URL"
 

@@ -30,7 +30,7 @@ upgraded before the OS (section "Why v1.37.4-rc3").
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `K3S_SECRET` | yes | Cluster token (`K3S_TOKEN` for the install script). Never commit it |
+| `K3S_SECRET` | yes | Cluster join token, passed as `K3S_TOKEN` to every server and agent. Format: short token, e.g. 64 hex characters from `openssl rand -hex 32` (the first server needs the short format). The live value is in `/var/lib/rancher/k3s/server/token` on the server. `install.sh` exits with an error if the value is empty or contains `CHANGE_ME` (the `.env.example` placeholder). Keep it in `.env` only, never in git |
 | `K3S_SERVER` | yes | IP or hostname of the first server; the join URL is `https://<K3S_SERVER>:6443` |
 | `INSTALL_K3S_VERSION` | no | k3s version to install, e.g. `v1.37.4-rc3+k3s1`. Unset = the current `stable` channel |
 
@@ -57,6 +57,49 @@ INSTALL_K3S_VERSION=v1.37.4-rc3+k3s1
 ```
 
 A new node must run the same minor as the server (agents may not be newer than the server).
+
+## Rotate the cluster token
+
+Anyone with the server token has admin access to the cluster. A token that was ever committed to git is public
+(history and forks keep it) and must be rotated; removing it from the current files is not enough.
+
+Steps for this cluster (mr0 server, mr2 agent; see [k3s token](https://docs.k3s.io/cli/token)). `<old-token>` is
+the current token, `<new-token>` the new one from `openssl rand -hex 32`:
+
+1. On mr0, take an etcd snapshot first:
+
+   ```console
+   sudo k3s etcd-snapshot save --name pre-token-rotation
+   ```
+
+   Snapshots taken before the rotation need the **old** token to restore. Keep the old token (outside git) until
+   those snapshots are deleted.
+2. On mr0, rotate the token:
+
+   ```console
+   sudo k3s token rotate --token <old-token> --new-token <new-token>
+   ```
+
+3. On mr0, set `K3S_TOKEN=<new-token>` in `/etc/systemd/system/k3s.service.env` (mode 600), then restart:
+
+   ```console
+   sudo chmod 600 /etc/systemd/system/k3s.service.env
+   sudo systemctl restart k3s
+   ```
+
+4. On mr2, set `K3S_TOKEN=<new-token>` in `/etc/systemd/system/k3s-agent.service.env` (mode 600), then restart:
+
+   ```console
+   sudo chmod 600 /etc/systemd/system/k3s-agent.service.env
+   sudo systemctl restart k3s-agent
+   ```
+
+5. Check: `kubectl get nodes` shows both nodes `Ready`. If `token:` is also set in `/etc/rancher/k3s/config.yaml` on a
+   node, change it there too. Put the new token into your local `.env` (`K3S_SECRET`) and take a new snapshot
+   (`sudo k3s etcd-snapshot save --name post-token-rotation`).
+
+The command line of `k3s token rotate` holds both tokens; run it from a shell whose history is off
+(`set +o history`) or read the values with `read -rs` into variables.
 
 ## Why v1.37.4-rc3 (a pre-release)
 
