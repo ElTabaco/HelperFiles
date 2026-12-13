@@ -32,6 +32,11 @@ A live `kubectl patch` of these objects is not reverted by anything, so always c
 | `providers.kubernetesCRD.allowCrossNamespace` | `true` | IngressRoutes may reference services in other namespaces |
 | `resources.requests.memory` | `144Mi` | 14-day median working set 131.9 MiB, rounded up to 16Mi |
 | `resources.limits.memory` | `320Mi` | 2 x 14-day peak (136.0 MiB), rounded up to 64Mi |
+| `service.spec.ipFamilyPolicy` | `SingleStack` | Overrides the k3s `HelmChart` default `PreferDualStack` (see below) |
+| `service.spec.ipFamilies` | `[IPv4]` | The cluster and the MetalLB pool `first-pool` are IPv4 only |
+
+IPv4 only: the k3s `HelmChart` `traefik` sets `service.spec.ipFamilyPolicy: PreferDualStack`, and the MetalLB pool
+`first-pool` has no IPv6 range, so MetalLB logs `AdditionalAssignFailed` on the Service at every reconcile.
 
 Memory measured with `container_memory_working_set_bytes` in Prometheus, 2026-11-28 .. 2026-12-12. CPU is not limited.
 If Traefik is OOMKilled (`kubectl -n kube-system get pods -l app.kubernetes.io/name=traefik`,
