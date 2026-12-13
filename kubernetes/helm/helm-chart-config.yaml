@@ -28,6 +28,12 @@ spec:
         memory: 144Mi
       limits:
         memory: 320Mi
+    # IPv4 only: k3s sets PreferDualStack, the MetalLB pool has no IPv6 (AdditionalAssignFailed); see README.md.
+    service:
+      spec:
+        ipFamilyPolicy: SingleStack
+        ipFamilies:
+          - IPv4
 ---
 # k3s v1.37.3+k3s1: the packaged gateway-api-crd HelmChart sets takeOwnership: true (helm-controller
 # then runs helm with --server-side=false) and forceConflicts: true. klipper-helm v0.14.0-build20261106
