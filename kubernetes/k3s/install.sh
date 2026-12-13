@@ -3,10 +3,10 @@
 #
 # Usage:
 #   1. Copy .env.example to .env and fill in real values
-#   2. source .env
-#   3. sudo -E bash kubernetes/k3s/install.sh
+#   2. sudo bash kubernetes/k3s/install.sh
 #
-# The -E flag preserves the K3S_SECRET and K3S_SERVER env vars under sudo.
+# The script loads .env from the repo root itself, so no `sudo -E` is needed. On Ubuntu 26.04 sudo is
+# sudo-rs, which ignores -E. Optional INSTALL_K3S_VERSION in .env pins the k3s version (see README.md).
 set -euo pipefail
 
 # Load .env if it exists (for direct execution without 'source .env')
