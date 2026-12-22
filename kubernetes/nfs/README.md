@@ -11,8 +11,8 @@ Paths and addresses in this file are examples: `/srv/nfs/example` stands for the
 
 | File | Purpose |
 |---|---|
-| `ntfs.sh` | formats a partition, installs the NFS server and creates the share directories (first setup, see below) |
-| `filecopy.sh` | copies `resources/` to `/etc/systemd/system/` and `/usr/local/bin/`; run it in `kubernetes/nfs`. No variables; it stops if `/etc/default/backup` does not set `SOURCE_DIR` and `BACKUP_DIR` |
+| `ntfs.sh` | installs the NFS server, formats a partition and creates the share directories (first setup, see [ntfs.sh](#ntfssh)). It does not copy `resources/`, that is `filecopy.sh` |
+| `filecopy.sh` | copies `resources/` to `/etc/systemd/system/` and `/usr/local/bin/` and runs `systemctl daemon-reload` (see [Install or update](#install-or-update)); run it in `kubernetes/nfs`. No variables; it stops before the copy if `SOURCE_DIR` or `BACKUP_DIR` is missing or empty in `/etc/default/backup` |
 | `resources/usr/local/bin/backup.sh`, `backup.service`, `backup.timer` | monthly backup (see below) |
 | `resources/usr/local/bin/ntfsmount.sh`, `mrntfs.service` | mounts `/dev/sdb1` (ntfs-3g) on `/srv/nfs4` at boot; no variables, change the device in `ntfsmount.sh` |
 | `nfs-speedtest.sh` | command notes: `iperf` (port 5001/TCP) and a `dd` write test of 8 GB; run the lines one by one |
@@ -21,9 +21,11 @@ NFSv4 uses port 2049/TCP on the server.
 
 ## create nfs server und prepare strage
 
-* `ntfs.sh`: **it formats the partition, all data on it is lost.** It lists the disks, formats the partition as NTFS,
-  installs `ntfs-3g`, `nfs-kernel-server` and `nfs-common`, mounts the partition on `/srv/nfs4` and creates
-  `/srv/nfs4/public` and `/srv/nfs4/<NFS_SHARE_NAME>` (mode 777, owner `nobody:nogroup`).
+### ntfs.sh
+
+**It formats the partition, all data on it is lost.** It installs `ntfs-3g` (contains `mkfs.ntfs`), `nfs-kernel-server`
+and `nfs-common`, lists the disks, formats the partition as NTFS, mounts it on `/srv/nfs4` and creates
+`/srv/nfs4/public` and `/srv/nfs4/<NFS_SHARE_NAME>` (mode 777, owner `nobody:nogroup`).
 
 ```console
 lsblk
@@ -35,7 +37,8 @@ NTFS_DEVICE=/dev/sdx1 NFS_SHARE_NAME=example ./ntfs.sh
 | `NTFS_DEVICE` | yes | | partition to format and mount, for example `/dev/sdx1` |
 | `NFS_SHARE_NAME` | yes | | name of the directory below `/srv/nfs4` that is exported to the cluster nodes |
 
-Without one of them the script stops before the first command. The mount does not survive a reboot: use
+Without one of them the script stops before the first command. It also stops with exit code 1 if the installation, the
+format or the mount fails, so nothing is formatted without the packages. The mount does not survive a reboot: use
 `mrntfs.service` or `/etc/fstab` (Step 5).
 
 ## Monthly backup (mr0)
@@ -84,9 +87,18 @@ BACKUP_DIR=/srv/backup/example
 EOF
 ```
 
+`filecopy.sh` copies everything in `resources/`, not only the backup, replaces the installed files and then runs
+`systemctl daemon-reload`:
+
+| From `resources/` | To |
+|---|---|
+| `etc/systemd/system/backup.service`, `backup.timer`, `mrntfs.service` | `/etc/systemd/system/` |
+| `usr/local/bin/backup.sh`, `ntfsmount.sh` | `/usr/local/bin/` (a device changed only in the installed `ntfsmount.sh` is lost) |
+
+It enables and starts nothing. Both variables need a value: `SOURCE_DIR=""` counts as missing.
+
 ```console
 cd kubernetes/nfs && ./filecopy.sh
-sudo systemctl daemon-reload
 sudo systemctl enable --now backup.timer
 systemctl list-timers backup.timer
 # manual run
