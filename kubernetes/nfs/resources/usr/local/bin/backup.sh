@@ -2,28 +2,37 @@
 
 # Prepreation
 # sudo apt install tar rsync
-# Copy from resources and start service
+# Create /etc/default/backup (settings, see kubernetes/nfs/README.md), copy from resources and start service
 # sudo systemctl enable backup.timer
 # sudo systemctl start backup.timer
 # Manually test backup.service
 # sudo systemctl start backup.service
 
-# Variables (can be overridden from the environment, e.g. for a test run)
+# Variables: backup.service reads them from /etc/default/backup; for a test run set them in the environment.
+# SOURCE_DIR and BACKUP_DIR are required and have no default.
 # Every directory directly below SOURCE_DIR is one application and gets its own backup.
-SOURCE_DIR="${SOURCE_DIR:-/srv/nfs4/homes/mr}"
-BACKUP_DIR="${BACKUP_DIR:-/home/mr/backup}"
+SOURCE_DIR="${SOURCE_DIR:-}"
+BACKUP_DIR="${BACKUP_DIR:-}"
 LOG_FILE="${LOG_FILE:-/var/log/backup.log}"
 # Number of backups to keep per application (including the new one); older backups are deleted
 KEEP="${KEEP:-6}"
 # Directories that are not backed up: space separated list of <application>:<path below the application directory>.
 # The directory itself stays in the backup (empty), only its content is left out. EXCLUDES="" = no exclude.
-# teddycloud:library = audio library, observer:prometheus = logged metrics (Prometheus time series database)
+# teddycloud:library = audio library, observer:prometheus = logged metrics (the TSDB of Prometheus)
 EXCLUDES="${EXCLUDES-teddycloud:library observer:prometheus}"
 DATE=$(date +\%Y-\%m-\%d)
 
 log() {
     echo "$1" >> "$LOG_FILE"
 }
+
+for VAR in SOURCE_DIR BACKUP_DIR; do
+    if [ -z "${!VAR}" ]; then
+        log "Backup FAILED on $DATE ($VAR is not set), nothing done"
+        echo "ERROR: $VAR is not set, see /etc/default/backup" >&2
+        exit 1
+    fi
+done
 
 # Backup of one application: $BACKUP_DIR/<application>/<application>-YYYY-MM-DD.tar.gz
 backup_app() {
@@ -86,7 +95,7 @@ if ! [ "$KEEP" -ge 1 ] 2>/dev/null; then
     log "Invalid KEEP=$KEEP, no backups deleted"
 fi
 
-# One backup per application directory. A failed application does not stop the others.
+# One backup per application directory. If one application fails, the next one is still backed up.
 FAILED=0
 COUNT=0
 for APP_DIR in "$SOURCE_DIR"/*; do
@@ -111,7 +120,7 @@ fi
 # rsync -avz "$BACKUP_DIR/" "$RSYNC_USER@$RSYNC_HOST:$RSYNC_DEST"
 
 # To unpack or extract the backup of one application, type
-# tar -xzvf <application>-YYYY-MM-DD.tar.gz -C /srv/nfs4/homes/mr
+# tar -xzvf <application>-YYYY-MM-DD.tar.gz -C <SOURCE_DIR>
 
 # Exit code 1 if at least one application failed (the other applications are still backed up)
 exit "$FAILED"
