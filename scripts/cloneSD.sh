@@ -13,6 +13,13 @@ if [[ "$SD_DEVICE" == *[0-9] ]]; then
 else
     PARTITION_DEVICE="${SD_DEVICE}${SD_PARTITION}"
 fi
+# The name above is only right for kernel names: /dev/disk/by-id/... calls its partitions ...-part3, and a mount check
+# of a wrong name always passes.
+if [ ! -b "$PARTITION_DEVICE" ]; then
+    echo "ERROR: ${PARTITION_DEVICE} is not a block device, nothing done. Check SD_DEVICE and SD_PARTITION with lsblk;" \
+        "SD_DEVICE is a kernel name like /dev/mmcblk0 or /dev/sdx, not /dev/disk/by-id/..." >&2
+    exit 1
+fi
 
 sudo fdisk -l
 echo "Clone SD-Card ${SD_DEVICE} to ${IMAGE_FILE}"

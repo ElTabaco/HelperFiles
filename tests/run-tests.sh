@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs bash -n on every tracked shell script and then all tests/test-*.sh. No arguments, no variables, no root.
-# Needs bash, git, tar and dpkg (version comparison). No real system command is run, see lib.sh.
+# Needs bash, git, tar, dpkg (version comparison) and script (bsdutils, a terminal for the update scripts). No real system command is run, see lib.sh.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 

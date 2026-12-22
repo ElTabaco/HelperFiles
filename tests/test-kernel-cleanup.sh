@@ -44,6 +44,12 @@ ii  linux-image-6.6.31+rpt-rpi-v8
 ii  linux-image-6.12.47+rpt-rpi-2712
 ii  linux-image-6.12.47+rpt-rpi-v8
 ii  linux-image-rpi-v8'
+OEM='ii  linux-headers-6.8.0-155
+ii  linux-headers-6.8.0-155-generic
+ii  linux-image-6.8.0-155-generic
+ii  linux-image-6.8.0-1009-oem
+ii  linux-image-6.8.0-1013-oem
+ii  linux-image-6.8.0-1013-oem-64k'
 I386='ii  linux-headers-6.11.2-686-pae
 ii  linux-headers-6.11.2-common
 ii  linux-image-6.10.9-686-pae
@@ -52,7 +58,7 @@ ii  linux-image-6.11.2-686-pae'
 for script in updateUbuntu.sh updateDebian.sh; do
     file="$REPO/scripts/$script"
     lacks "$script: no filter on the unset \$i" "$(cat "$file")" '"$i"'
-    check "$script: calls purge_old_kernels once" 1 "$(grep -cx 'purge_old_kernels' "$file")"
+    check "$script: calls purge_old_kernels once" 1 "$(grep -cxE ' *purge_old_kernels' "$file")"
     unset -f old_kernel_packages purge_old_kernels
     eval "$(function_of "$file" old_kernel_packages)"
     eval "$(function_of "$file" purge_old_kernels)"
@@ -63,16 +69,19 @@ for script in updateUbuntu.sh updateDebian.sh; do
     fi
 
     check "$script Ubuntu: only the older kernel; running, newer, meta, held and removed packages stay" \
-        "$(printf '%s\n' linux-headers-6.8.0-48 linux-headers-6.8.0-48-generic linux-image-6.8.0-48-generic)" \
+        "$(printf '%s\n' linux-headers-6.8.0-48-generic linux-image-6.8.0-48-generic)" \
         "$(old_kernel_packages 6.8.0-155-generic <<<"$UBUNTU")"
+    check "$script Ubuntu OEM: only the older kernel of the same flavour, generic 155 is not older than oem 1013" \
+        "linux-image-6.8.0-1009-oem" "$(old_kernel_packages 6.8.0-1013-oem <<<"$OEM")"
+    check "$script Ubuntu generic: a kernel of another flavour with a lower number stays" "" \
+        "$(old_kernel_packages 6.8.0-155-generic <<<"${OEM//-1009-oem/-48-oem}")"
     check "$script Ubuntu on a Raspberry Pi: only the older kernel" "linux-image-6.8.0-1009-raspi" \
         "$(old_kernel_packages 6.8.0-1013-raspi <<<"$UBUNTU_RASPI")"
-    check "$script Debian: only older kernels, the common headers of the running kernel stay" \
-        "$(printf '%s\n' linux-headers-6.12.48+deb13-amd64 linux-headers-6.12.48+deb13-common \
-            linux-image-6.1.0-18-amd64 linux-image-6.12.48+deb13-amd64)" \
+    check "$script Debian: only older kernels, common headers are left to apt autoremove" \
+        "$(printf '%s\n' linux-headers-6.12.48+deb13-amd64 linux-image-6.1.0-18-amd64 linux-image-6.12.48+deb13-amd64)" \
         "$(old_kernel_packages 6.12.57+deb13-amd64 <<<"$DEBIAN")"
-    check "$script Raspberry Pi OS: only older kernels, both flavours of the running version stay" \
-        "$(printf '%s\n' linux-image-6.1.0-rpi7-rpi-v8 linux-image-6.6.31+rpt-rpi-2712 linux-image-6.6.31+rpt-rpi-v8)" \
+    check "$script Raspberry Pi OS: only older kernels of the running flavour, rpi-2712 stays" \
+        "$(printf '%s\n' linux-image-6.1.0-rpi7-rpi-v8 linux-image-6.6.31+rpt-rpi-v8)" \
         "$(old_kernel_packages 6.12.47+rpt-rpi-v8 <<<"$RASPBERRY")"
     check "$script i386: the common headers of the running kernel stay" "linux-image-6.10.9-686-pae" \
         "$(old_kernel_packages 6.11.2-686-pae <<<"$I386")"
@@ -83,10 +92,10 @@ for script in updateUbuntu.sh updateDebian.sh; do
         "$(old_kernel_packages 6.8.0-1013-raspi <<<"${UBUNTU_RASPI//ii  linux-image-6.8.0-1013/hi  linux-image-6.8.0-1013}")"
 
     # Every kernel of every sample once as the running one: none of its packages may be selected.
-    for sample in "$UBUNTU" "$UBUNTU_RASPI" "$DEBIAN" "$RASPBERRY" "$I386"; do
+    for sample in "$UBUNTU" "$UBUNTU_RASPI" "$OEM" "$DEBIAN" "$RASPBERRY" "$I386"; do
         for running in $(awk '$1 == "ii" && $2 ~ /^linux-image-[0-9]/ { sub("linux-image-", "", $2); print $2 }' <<<"$sample"); do
             abi="$running"
-            for flavour in generic raspi amd64 rpi-v8 rpi-2712 686-pae; do abi="${abi%-"$flavour"}"; done
+            for flavour in generic raspi 64k oem amd64 rpi-v8 rpi-2712 686-pae; do abi="${abi%-"$flavour"}"; done
             own="$(grep -cF -- "-$abi" <<<"$sample")"
             check "$script running $running: none of its $own packages is selected" "" \
                 "$(old_kernel_packages "$running" <<<"$sample" | grep -F -- "-$abi")"
@@ -102,12 +111,12 @@ for script in updateUbuntu.sh updateDebian.sh; do
     : > "$CALLS"; RUNNING=6.8.0-155-generic; MANUAL=linux-image-generic
     purge_old_kernels >/dev/null
     check "$script purge: exactly the older kernel, apt asks first (no -y)" \
-        "sudo apt-get --purge remove linux-headers-6.8.0-48 linux-headers-6.8.0-48-generic linux-image-6.8.0-48-generic" \
+        "sudo apt-get --purge remove linux-headers-6.8.0-48-generic linux-image-6.8.0-48-generic" \
         "$(cat "$CALLS")"
     : > "$CALLS"; MANUAL=linux-image-6.8.0-48-generic
     purge_old_kernels >/dev/null
     check "$script purge: a fallback kernel marked manual stays" \
-        "sudo apt-get --purge remove linux-headers-6.8.0-48 linux-headers-6.8.0-48-generic" "$(cat "$CALLS")"
+        "sudo apt-get --purge remove linux-headers-6.8.0-48-generic" "$(cat "$CALLS")"
     : > "$CALLS"; MANUAL=""; RUNNING=7.0.1-custom
     purge_old_kernels >/dev/null
     check "$script purge: nothing selected, apt-get is not called" "" "$(cat "$CALLS")"
