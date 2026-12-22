@@ -57,7 +57,48 @@ If a component is OOMKilled (`kubectl -n argocd get pods`, `lastState.terminated
 
 ## TLS / `server.insecure`
 
-`argocd-server` serves TLS itself (self-signed certificate) on `https://<argocd-ip>`. `server.insecure` is **not** set:
+`argocd-server` serves TLS itself on `https://<argocd-ip>`, with the self-signed certificate from the Secret
+`argocd-server-tls` (see "Recreate the certificate" below). `server.insecure` is **not** set:
 the live `argocd-cmd-params-cm` has had no data since the server-side apply in July 2026. The former
 `argocd-cmd-params-cm.yaml` (`server.insecure: "true"`) was removed: applying it would switch the server to plain HTTP
 behind port 443 and break `https://<argocd-ip>`. Set it only together with a TLS-terminating ingress.
+
+### Recreate the certificate
+
+The certificate is in the Secret `argocd-server-tls` (namespace `argocd`, type `kubernetes.io/tls`): self-signed,
+RSA 2048, valid 3650 days. It is not in Git, so create it again after a cluster rebuild, after `./apply.sh`. Without this
+Secret Argo CD generates its own certificate, which is valid for 1 year and never renewed.
+
+Run in `bash`, with the `loadBalancerIP` from `server-service-patch.yaml` as `<argocd-ip>`. The key stays in a shell
+variable and is never written to a file:
+
+```bash
+IP=<argocd-ip>
+KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)
+CRT=$(openssl req -x509 -new -key <(printf '%s\n' "$KEY") -sha256 -days 3650 -subj '/O=Argo CD' \
+  -addext 'basicConstraints=critical,CA:FALSE' \
+  -addext 'keyUsage=critical,digitalSignature,keyEncipherment' \
+  -addext 'extendedKeyUsage=serverAuth' \
+  -addext "subjectAltName=DNS:localhost,DNS:argocd-server,DNS:argocd-server.argocd,DNS:argocd-server.argocd.svc,DNS:argocd-server.argocd.svc.cluster.local,IP:$IP")
+
+# Test only, changes nothing:
+kubectl -n argocd create secret tls argocd-server-tls \
+  --cert=<(printf '%s\n' "$CRT") --key=<(printf '%s\n' "$KEY") --dry-run=server
+# Create it:
+kubectl -n argocd create secret tls argocd-server-tls \
+  --cert=<(printf '%s\n' "$CRT") --key=<(printf '%s\n' "$KEY")
+unset KEY
+```
+
+Check in the same shell; it prints `ok` when the server uses the new certificate:
+
+```bash
+curl --cacert <(printf '%s\n' "$CRT") "https://$IP/healthz"
+```
+
+- Argo CD loads the Secret without a restart.
+- `create` fails if the Secret exists, also with `--dry-run=server`. To replace it, first run
+  `kubectl -n argocd delete secret argocd-server-tls`.
+- Browsers show a warning until the certificate is trusted on the device.
+- Apple devices refuse a certificate that is valid for more than 825 days: use `-days 825` for them.
+- Never print the Secret with `-o yaml` or `-o json`: the output contains the private key.
