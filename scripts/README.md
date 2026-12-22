@@ -8,7 +8,7 @@
 | `cloneSD.sh` | clones an SD card and grows a partition of the card | [cloneSD.sh](#clonesdsh) |
 | `fixUsbBoot.sh` | USB-SATA adapter: shows the kernel option for USB boot, tests the read speed | [fixUsbBoot.sh](#fixusbbootsh) |
 | `cleanDebian.sh` | strips a Debian / Raspberry Pi OS system: masks the sleep targets, turns off syslog and journald, purges packages | no arguments, no variables; the package list is in the script |
-| `cleanDocker.sh`, `cleanPodman.sh` | stop the compose project, prune unused containers, images and volumes, start it again | no variables; run it in the directory of the compose file |
+| `cleanDocker.sh`, `cleanPodman.sh` | stop the compose project, prune unused containers, images and volumes, start it again; `cleanPodman.sh` first installs `podman` and `podman-compose` | no variables; run it in the directory of the compose file |
 | `installDocker.sh` | installs Docker with `https://get.docker.com` | adds `$USER` to the group `docker` |
 | `gpioStartup.sh` | sets a Raspberry Pi GPIO pin at boot | GPIO 4; writes `/usr/local/bin/gpio-startup.sh` and `/etc/systemd/system/gpio-startup.service` |
 | `split_mp3.sh` | splits an MP3 file with `ffmpeg` | input `source.MP3` in the current directory, 120 s per part, output `000.mp3`, `001.mp3`, ... |

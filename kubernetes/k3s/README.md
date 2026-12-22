@@ -5,7 +5,7 @@ The cluster has two nodes: `mr0` (k3s server, the only control plane, embedded e
 
 ## Current node state (2026-12-13)
 
-| Item | mr0 (192.168.0.200) | mr2 (192.168.0.202) |
+| Item | mr0 (e.g. `192.0.2.10`) | mr2 (e.g. `192.0.2.12`) |
 |---|---|---|
 | OS | Ubuntu 26.04.1 LTS (resolute) | Ubuntu 26.04.1 LTS (resolute) |
 | Kernel (default boot) | 7.0.0-48-generic (`linux-generic`) | 7.0.0-48-generic (`linux-generic-hwe-26.04`) |
@@ -31,7 +31,7 @@ upgraded before the OS (section "Why v1.37.4-rc3").
 | Variable | Required | Meaning |
 |---|---|---|
 | `K3S_SECRET` | yes | Cluster join token, passed as `K3S_TOKEN` to every server and agent. Format: short token, e.g. 64 hex characters from `openssl rand -hex 32` (the first server needs the short format). The live value is in `/var/lib/rancher/k3s/server/token` on the server. `install.sh` exits with an error if the value is empty or contains `CHANGE_ME` (the `.env.example` placeholder). Keep it in `.env` only, never in git |
-| `K3S_SERVER` | yes | IP or hostname of the first server; the join URL is `https://<K3S_SERVER>:6443` |
+| `K3S_SERVER` | yes | IP or hostname of the first server, e.g. `192.0.2.10`; the join URL is `https://<K3S_SERVER>:6443`. Empty in `.env.example`; `install.sh` exits with an error while it is empty |
 | `INSTALL_K3S_VERSION` | no | k3s version to install, e.g. `v1.37.4-rc3+k3s1`. Unset = the current `stable` channel |
 
 Server flags used by the script: `--cluster-init` (first server only), `--disable=servicelb` (MetalLB provides
@@ -47,6 +47,9 @@ The script loads `.env` itself (`set -a`, so every value is exported to the k3s 
 `INSTALL_K3S_VERSION`). Don't rely on `sudo -E`: on Ubuntu 26.04 `sudo` is sudo-rs, which prints
 `preserving the entire environment is not supported, '-E' is ignored`. Put the values into `.env` instead of
 exporting them in your shell.
+
+`installcredentials.sh` only loads the same `.env` into the current shell (`source kubernetes/k3s/installcredentials.sh`)
+and prints `K3S_SERVER`.
 
 ### Pin the k3s version
 

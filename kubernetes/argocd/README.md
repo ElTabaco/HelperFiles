@@ -8,11 +8,14 @@ Argo CD (non-HA) from the upstream `install.yaml`, plus local Kustomize patches.
 |---|---|
 | `kustomization.yaml` | Upstream `install.yaml` at the pinned version (**v3.4.18**), namespace `argocd`, local patches |
 | `resources-patch.yaml` | Memory requests/limits for all 7 components (table below) |
-| `server-service-patch.yaml` | `argocd-server` Service as `LoadBalancer` on `192.168.0.4` (environment-specific) |
+| `server-service-patch.yaml` | `argocd-server` Service as `LoadBalancer`; its `loadBalancerIP` is the fixed address of this cluster, `<argocd-ip>` below (environment-specific, must be in the MetalLB pool) |
 | `apply.sh` | First install: create namespace, server-side apply, wait for rollouts, print the initial admin password |
 | `update.sh` | Upgrade / re-apply: `kubectl diff` then server-side apply, wait for rollouts (`--diff` = diff only) |
 
 The version lives only in `kustomization.yaml`. Both scripts read it from there.
+
+The scripts use no variables. Fixed values: namespace `argocd`, 300 s timeout for each rollout, ports 443 and 80 of the
+Service. They need `kubectl` with access to the cluster and internet access to `raw.githubusercontent.com`.
 
 ## Install / upgrade
 
@@ -54,7 +57,7 @@ If a component is OOMKilled (`kubectl -n argocd get pods`, `lastState.terminated
 
 ## TLS / `server.insecure`
 
-`argocd-server` serves TLS itself (self-signed certificate) on `https://192.168.0.4`. `server.insecure` is **not** set:
+`argocd-server` serves TLS itself (self-signed certificate) on `https://<argocd-ip>`. `server.insecure` is **not** set:
 the live `argocd-cmd-params-cm` has had no data since the server-side apply in July 2026. The former
 `argocd-cmd-params-cm.yaml` (`server.insecure: "true"`) was removed: applying it would switch the server to plain HTTP
-behind port 443 and break `https://192.168.0.4`. Set it only together with a TLS-terminating ingress.
+behind port 443 and break `https://<argocd-ip>`. Set it only together with a TLS-terminating ingress.

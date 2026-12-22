@@ -13,5 +13,5 @@ patches:
   # Memory requests/limits for all 7 components (values: README.md). Kept as patches so they
   # survive every upstream upgrade.
   - path: resources-patch.yaml
-  # argocd-server as LoadBalancer on the fixed MetalLB IP 192.168.0.4.
+  # argocd-server as LoadBalancer on the fixed MetalLB IP in the patch file.
   - path: server-service-patch.yaml
