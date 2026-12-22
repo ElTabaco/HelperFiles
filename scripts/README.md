@@ -1,4 +1,22 @@
-Using SSH keys is a more secure and preferred method for authenticating to remote machines. Here’s how you can modify the script to use SSH keys for authentication:
+# Helper scripts
+
+| Script | Purpose | Values |
+|---|---|---|
+| `update_script.sh` | runs an update script on a remote machine over SSH | [update_script.sh](#update_scriptsh) |
+| `updateUbuntu.sh`, `updateDebian.sh` | upgrade all packages, purge old kernels, clean up | [updateUbuntu.sh](#updateubuntush), [updateDebian.sh](#updatedebiansh) |
+| `cleanUbuntu.sh` | strips a fresh Ubuntu Server | [cleanUbuntu.sh](#cleanubuntush) |
+| `cloneSD.sh` | clones an SD card and grows a partition of the card | [cloneSD.sh](#clonesdsh) |
+| `fixUsbBoot.sh` | USB-SATA adapter: shows the kernel option for USB boot, tests the read speed | [fixUsbBoot.sh](#fixusbbootsh) |
+| `cleanDebian.sh` | strips a Debian / Raspberry Pi OS system: masks the sleep targets, turns off syslog and journald, purges packages | no arguments, no variables; the package list is in the script |
+| `cleanDocker.sh`, `cleanPodman.sh` | stop the compose project, prune unused containers, images and volumes, start it again | no variables; run it in the directory of the compose file |
+| `installDocker.sh` | installs Docker with `https://get.docker.com` | adds `$USER` to the group `docker` |
+| `gpioStartup.sh` | sets a Raspberry Pi GPIO pin at boot | GPIO 4; writes `/usr/local/bin/gpio-startup.sh` and `/etc/systemd/system/gpio-startup.service` |
+| `split_mp3.sh` | splits an MP3 file with `ffmpeg` | input `source.MP3` in the current directory, 120 s per part, output `000.mp3`, `001.mp3`, ... |
+| `FileTransfer` | notes about `scp`, not a script | |
+
+## update_script.sh
+
+Runs an update script that is already on the remote machine, for example a copy of `updateDebian.sh`. The connection uses an SSH key.
 
 ### Steps to Set Up SSH Key Authentication:
 
@@ -13,64 +31,23 @@ Using SSH keys is a more secure and preferred method for authenticating to remot
    ssh-copy-id your_remote_username@your_remote_host_ip_or_domain
    ```
 
-### Script Using SSH Keys:
+### Run it
 
 ```sh
-#!/bin/bash
-
-# Variables
-REMOTE_USER="your_remote_username"
-REMOTE_HOST="your_remote_host_ip_or_domain"
-REMOTE_SCRIPT_PATH="/tmp/update_script.sh"
-SSH_KEY_PATH="/path/to/your/private_key"  # typically ~/.ssh/id_rsa
-
-# SSH into the remote machine and create the executable file
-ssh -i ${SSH_KEY_PATH} ${REMOTE_USER}@${REMOTE_HOST} << 'EOF'
-cat << 'SCRIPT' > ${REMOTE_SCRIPT_PATH}
-#!/bin/bash
-# This script updates the system and cleans up
-
-# Update the package list
-sudo apt-get update
-
-# Upgrade all installed packages
-sudo apt-get upgrade -y
-
-# Perform distribution upgrade
-sudo apt-get dist-upgrade -y
-
-# Remove unused packages and clean up
-sudo apt-get autoremove -y
-sudo apt-get clean
-
-echo "System update completed successfully."
-SCRIPT
-
-# Make the script executable
-chmod +x ${REMOTE_SCRIPT_PATH}
-
-# Run the script
-${REMOTE_SCRIPT_PATH}
-
-# Remove the script after execution (optional)
-rm ${REMOTE_SCRIPT_PATH}
-EOF
+scp scripts/updateDebian.sh user@192.0.2.10:
+REMOTE_USER=user REMOTE_HOST=192.0.2.10 ./scripts/update_script.sh
 ```
 
-### Explanation:
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `REMOTE_USER` | yes | | login name on the remote machine |
+| `REMOTE_HOST` | yes | | IP address or host name of the remote machine; SSH port 22, another port goes into `~/.ssh/config` |
+| `REMOTE_SCRIPT_PATH` | no | `updateDebian.sh` | script on the remote machine, absolute or relative to the home directory of `REMOTE_USER`; it is started with `bash` |
+| `SSH_KEY_PATH` | no | `~/.ssh/id_rsa` | private SSH key |
 
-1. **SSH Key Path**:
-   - `SSH_KEY_PATH="/path/to/your/private_key"`: Specify the path to your private SSH key (usually `~/.ssh/id_rsa`).
+The script stops with an error if a required variable is missing. `sudo` and `apt` can ask in the terminal (`ssh -t`). The exit code is the exit code of the remote script, or 255 if the connection fails.
 
-2. **Use SSH with Key**:
-   - `ssh -i ${SSH_KEY_PATH} ${REMOTE_USER}@${REMOTE_HOST}`: This line uses the `-i` option to specify the SSH key for authentication.
-   - `ssh ${REMOTE_USER}@${REMOTE_HOST} 'bash -s' < local_script.sh`: run local script on remote machine
-
-### Running the Script:
-
-1. Save the script to a file, for example, `update_remote_with_key.sh`.
-2. Make the script executable: `chmod +x update_remote_with_key.sh`.
-3. Run the script: `./update_remote_with_key.sh`.
+To run a local script on a remote machine without copying it: `ssh user@192.0.2.10 'bash -s' < local_script.sh` (no terminal, so `sudo` cannot ask for a password).
 
 ### Security Note:
 
@@ -221,3 +198,23 @@ Upgrades all apt packages of a Debian or Raspberry Pi OS system, then deletes ca
 | apt lists, temp files, cache | `sudo rm -fR -v` | `/var/lib/apt/lists`, `/tmp/*`, `/var/tmp/*`, `~/.cache` |
 | Journal | `sudo journalctl --vacuum-size=5M` | archived journal files down to 5 MB |
 | List services | `sudo service --status-all` | output only |
+
+## cloneSD.sh
+
+Clones an SD card into an image file in the current directory, then grows one partition of the card to the end of the card. **It changes the card**: check `SD_DEVICE` with `lsblk` first. Needs `sudo`, `fdisk`, `dd`, `parted`, `findmnt`, `e2fsck` and `resize2fs`.
+
+```sh
+SD_DEVICE=/dev/sdx SD_PARTITION=2 ./scripts/cloneSD.sh
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SD_DEVICE` | `/dev/mmcblk0` | the SD card (the whole device, not a partition) |
+| `SD_PARTITION` | `3` | number of the partition to grow; it must be the last one on the card and hold an ext4 file system |
+| `IMAGE_FILE` | `sdcard_<yymmdd>.img` | image file, as large as the card |
+
+Steps: `dd` to `IMAGE_FILE`, `parted resizepart <SD_PARTITION> 100%`, `e2fsck -f -y`, `resize2fs`. The script stops at the first error, so the card is not changed if the clone fails. If the partition is mounted, only the image is written and the exit code is 1. The image file itself is not resized.
+
+## fixUsbBoot.sh
+
+Lists the USB devices, prints the kernel option that turns UAS off for a USB-SATA adapter (`usb-storage.quirks=<vendor>:<product>:u`) and tests the read speed. It changes nothing: add the option yourself to `/boot/firmware/cmdline.txt` (older systems: `/boot/cmdline.txt`); `cfg_ubuntu/cmdlineSSD.txt` is an example. No variables. The speed test reads `/dev/sda`. Needs `lsusb` (package `usbutils`) and `hdparm`.
