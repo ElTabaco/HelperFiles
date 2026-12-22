@@ -22,20 +22,37 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable servicelb" sh -
 | `patches/resources.yaml` | Memory requests/limits for `controller` and `speaker` (table below) |
 | `patches/webhook-failurepolicy.yaml` | All 6 validating webhooks `failurePolicy: Fail` -> `Ignore` |
 | `manifests/auth-delegator.yaml` | `system:auth-delegator` + auth-reader RBAC (required for metrics endpoint auth) |
-| `manifests/ipaddresspool.yaml` | IPAddressPool + L2Advertisement (edit the IP range here) |
+| `manifests/ipaddresspool.yaml` | IPAddressPool `first-pool` + L2Advertisement `empty`, with the IP range of this cluster |
 
 ## Install
 
 ```console
-# Default IP range (192.168.0.2-192.168.0.29)
-./apply.sh
-
-# Custom IP range
-./apply.sh 192.168.1.100 192.168.1.120
+# First and last IP of the pool (example addresses)
+./apply.sh 192.0.2.10 192.0.2.20
 
 # Or via env vars
-METALLB_IP_START=10.0.0.5 METALLB_IP_END=10.0.0.50 ./apply.sh
+METALLB_IP_START=192.0.2.10 METALLB_IP_END=192.0.2.20 ./apply.sh
 ```
+
+| Argument | Variable | Required | Default | Meaning |
+|---|---|---|---|---|
+| 1 | `METALLB_IP_START` | yes | | first IPv4 address of the pool |
+| 2 | `METALLB_IP_END` | yes | | last IPv4 address of the pool |
+
+An argument wins over the variable. Without a range `apply.sh` stops before it touches the cluster and prints the range
+that is in `manifests/ipaddresspool.yaml`. To re-apply or upgrade this cluster, use exactly that range: another range
+moves the IPs of the running `LoadBalancer` Services. `apply.sh` writes the range into a temporary copy, the manifest
+itself is not changed.
+
+Fixed values: namespace `metallb-system`, 180 s timeout for each rollout. `delete.sh` has no arguments and no variables.
+Both scripts need `kubectl` with access to the cluster.
+
+| Port | Used for |
+|---|---|
+| 9120/TCP | metrics of `controller` and `speaker`, HTTPS |
+| 7946/TCP and UDP | `speaker` memberlist, between the nodes |
+| 9443/TCP | webhook server of the `controller` (Service port 443) |
+| 17472/TCP | liveness and readiness probes |
 
 **The IP range must be reserved and NOT handed out by your DHCP server.** MetalLB answers ARP for these IPs when a `LoadBalancer`-typed Service requests one.
 
@@ -100,5 +117,5 @@ announcement of an IP moves to the other node for a few seconds.
 - MetalLB: **v0.16.2** (vendored in `manifests/metallb-native.yaml`, unmodified upstream file)
 - To upgrade: replace `manifests/metallb-native.yaml` with the new version's upstream file
   (`https://raw.githubusercontent.com/metallb/metallb/<tag>/config/manifests/metallb-native.yaml`), run
-  `kubectl diff -k .`, then `./apply.sh`. The patches (memory limits, webhook `failurePolicy`) are re-applied by
+  `kubectl diff -k .`, then `./apply.sh <first-ip> <last-ip>`. The patches (memory limits, webhook `failurePolicy`) are re-applied by
   Kustomize; do not edit the vendored file by hand.

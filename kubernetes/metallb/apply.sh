@@ -2,8 +2,10 @@
 # Install MetalLB on a k3s cluster using the vendored manifests.
 #
 # Usage:
-#   ./apply.sh                          # uses default IP range 192.168.0.2-192.168.0.29
-#   ./apply.sh 192.168.1.100 192.168.1.120   # custom IP range
+#   ./apply.sh 192.0.2.10 192.0.2.20                                       # first and last IP of the pool
+#   METALLB_IP_START=192.0.2.10 METALLB_IP_END=192.0.2.20 ./apply.sh       # the same with variables
+#
+# The range is required, there is no default. The range of this cluster is in manifests/ipaddresspool.yaml.
 #
 # What it does:
 #   1. Applies vendored metallb-native.yaml (v0.16.2) + kustomize patches (memory limits, webhook failurePolicy=Ignore)
@@ -18,9 +20,15 @@ MANIFEST="${SCRIPT_DIR}/manifests/metallb-native.yaml"
 AUTH_DELEGATOR="${SCRIPT_DIR}/manifests/auth-delegator.yaml"
 POOL="${SCRIPT_DIR}/manifests/ipaddresspool.yaml"
 
-# IP range — override via args or env
-IP_RANGE_START="${1:-${METALLB_IP_START:-192.168.0.2}}"
-IP_RANGE_END="${2:-${METALLB_IP_END:-192.168.0.29}}"
+# IP range — required, via args or env
+IP_RANGE_START="${1:-${METALLB_IP_START:-}}"
+IP_RANGE_END="${2:-${METALLB_IP_END:-}}"
+if [[ -z "${IP_RANGE_START}" || -z "${IP_RANGE_END}" ]]; then
+  echo "ERROR: IP range not set. Use ./apply.sh <first-ip> <last-ip> or set METALLB_IP_START and METALLB_IP_END." >&2
+  echo "Range in ${POOL}:" >&2
+  grep -E '^ *- [0-9]' "${POOL}" >&2 || true
+  exit 1
+fi
 
 echo "=== MetalLB install ==="
 echo "  namespace:  ${NAMESPACE}"
@@ -33,6 +41,15 @@ if [[ ! -f "${MANIFEST}" || ! -f "${POOL}" ]]; then
   echo "ERROR: vendored manifest(s) missing. Expected:"
   echo "  ${MANIFEST}"
   echo "  ${POOL}"
+  exit 1
+fi
+
+# Put the IP range into a copy of the pool manifest, before anything is applied
+TMP_POOL="$(mktemp)"
+trap 'rm -f "${TMP_POOL}"' EXIT
+sed -E "s|^( *- )[0-9.]+-[0-9.]+\$|\1${IP_RANGE_START}-${IP_RANGE_END}|" "${POOL}" > "${TMP_POOL}"
+if ! grep -qF -- "- ${IP_RANGE_START}-${IP_RANGE_END}" "${TMP_POOL}"; then
+  echo "ERROR: no address line '- <first-ip>-<last-ip>' in ${POOL}, the IP range cannot be set." >&2
   exit 1
 fi
 
@@ -69,11 +86,6 @@ kubectl rollout status deployment/controller -n "${NAMESPACE}" --timeout=180s
 
 echo "Waiting for speaker rollout..."
 kubectl rollout status daemonset/speaker -n "${NAMESPACE}" --timeout=180s
-
-# Substitute IP range into the pool manifest via a temp file
-TMP_POOL="$(mktemp)"
-trap 'rm -f "${TMP_POOL}"' EXIT
-sed "s|192.168.0.2-192.168.0.29|${IP_RANGE_START}-${IP_RANGE_END}|g" "${POOL}" > "${TMP_POOL}"
 
 echo "Applying IPAddressPool + L2Advertisement (${IP_RANGE_START}-${IP_RANGE_END})..."
 kubectl apply -f "${TMP_POOL}"
