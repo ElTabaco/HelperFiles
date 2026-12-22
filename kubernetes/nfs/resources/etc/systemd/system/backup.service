@@ -3,4 +3,6 @@ Description=Monthly Backup Service
 
 [Service]
 Type=oneshot
+# SOURCE_DIR and BACKUP_DIR (required), LOG_FILE, KEEP, EXCLUDES. Without the file backup.sh stops with an error.
+EnvironmentFile=-/etc/default/backup
 ExecStart=/usr/local/bin/backup.sh
